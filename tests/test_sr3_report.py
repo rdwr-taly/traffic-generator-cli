@@ -99,15 +99,54 @@ def test_write_report_never_raises_on_bad_path():
 
 
 def test_origin_reachable_online_when_responses():
-    snap = {"status_counts": {"200": 5}, "total": 5, "errors": 0, "attempts": 5, "unreachable": 0}
+    snap = {
+        "status_counts": {"200": 5},
+        "total": 5,
+        "errors": 0,
+        "attempts": 5,
+        "unreachable": 0,
+    }
     assert sr3_report.build_report(snap)["measures"]["origin_reachable"] == "online"
 
 
 def test_origin_reachable_offline_when_all_unreachable():
-    snap = {"status_counts": {}, "total": 0, "errors": 0, "attempts": 8, "unreachable": 8}
+    snap = {
+        "status_counts": {},
+        "total": 0,
+        "errors": 0,
+        "attempts": 8,
+        "unreachable": 8,
+    }
     assert sr3_report.build_report(snap)["measures"]["origin_reachable"] == "offline"
 
 
 def test_origin_reachable_unknown_when_idle():
-    snap = {"status_counts": {}, "total": 0, "errors": 0, "attempts": 0, "unreachable": 0}
+    snap = {
+        "status_counts": {},
+        "total": 0,
+        "errors": 0,
+        "attempts": 0,
+        "unreachable": 0,
+    }
     assert sr3_report.build_report(snap)["measures"]["origin_reachable"] == "unknown"
+
+
+def test_metrics_counts_attempts_and_unreachable():
+    """Drive Metrics directly (not a hand-built snapshot) so a regression that
+    drops `self.attempts += 1` from `record_status` or breaks
+    `record_unreachable` shows up here, not just in the build_report tests
+    above (which never touch the counting layer itself)."""
+    m = Metrics()
+
+    async def run():
+        for _ in range(6):
+            await m.record_status(200)
+        for _ in range(3):
+            await m.record_unreachable()
+
+    asyncio.run(run())
+    snap = m.snapshot()
+
+    assert snap["attempts"] == 9  # 6 record_status + 3 record_unreachable
+    assert snap["unreachable"] == 3
+    assert sr3_report.build_report(snap)["measures"]["origin_reachable"] == "online"
