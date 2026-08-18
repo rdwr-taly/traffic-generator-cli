@@ -96,3 +96,18 @@ def test_write_report_never_raises_on_bad_path():
     # A path whose parent cannot be created (a file stands where a dir is needed)
     # must degrade to False, never raise.
     assert sr3_report.write_report({}, path="/dev/null/nope/report.json") is False
+
+
+def test_origin_reachable_online_when_responses():
+    snap = {"status_counts": {"200": 5}, "total": 5, "errors": 0, "attempts": 5, "unreachable": 0}
+    assert sr3_report.build_report(snap)["measures"]["origin_reachable"] == "online"
+
+
+def test_origin_reachable_offline_when_all_unreachable():
+    snap = {"status_counts": {}, "total": 0, "errors": 0, "attempts": 8, "unreachable": 8}
+    assert sr3_report.build_report(snap)["measures"]["origin_reachable"] == "offline"
+
+
+def test_origin_reachable_unknown_when_idle():
+    snap = {"status_counts": {}, "total": 0, "errors": 0, "attempts": 0, "unreachable": 0}
+    assert sr3_report.build_report(snap)["measures"]["origin_reachable"] == "unknown"

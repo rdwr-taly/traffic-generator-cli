@@ -249,6 +249,13 @@ class Metrics:
         self.status_counts: dict = {}
         self.total_responses = 0
         self.error_responses = 0  # HTTP status >= 400
+        # SR3: origin-reachability accounting (defensive health signal — NOT
+        # attack tooling). `attempts` counts every request attempted whether
+        # or not a response came back; `unreachable` counts attempts where
+        # NOTHING came back (connection error / timeout), so ShowRunner can
+        # tell "origin never responded" apart from "no traffic was sent".
+        self.attempts = 0
+        self.unreachable = 0
 
     async def increment(self):
         now = time.monotonic()
@@ -264,8 +271,20 @@ class Metrics:
         async with self.lock:
             self.status_counts[key] = self.status_counts.get(key, 0) + 1
             self.total_responses += 1
+            self.attempts += 1  # a reached-origin response is also an attempt
             if status >= 400:
                 self.error_responses += 1
+
+    async def record_unreachable(self) -> None:
+        """Record one request attempt that got NO response at all (SR3).
+
+        Called from the connection-error / timeout except branches, where the
+        origin never answered — as opposed to ``record_status``, which covers
+        every case where *some* HTTP response came back (even a 4xx/5xx).
+        """
+        async with self.lock:
+            self.attempts += 1
+            self.unreachable += 1
 
     def snapshot(self) -> dict:
         """Plain, GIL-atomic read of cumulative counters for the report writer.
@@ -278,6 +297,8 @@ class Metrics:
             "status_counts": dict(self.status_counts),
             "total": self.total_responses,
             "errors": self.error_responses,
+            "attempts": self.attempts,
+            "unreachable": self.unreachable,
         }
 
     async def get_rps(self):
@@ -1303,8 +1324,12 @@ class TrafficGenerator:
         # Handle potential exceptions during the request
         except aiohttp.ClientError as e:
             logger.error(f"Network error during request to {final_url}: {e}")
+            # SR3: no response came back at all — origin-reachability signal.
+            await self.metrics.record_unreachable()
         except asyncio.TimeoutError:
             logger.error(f"Request timed out to {final_url}")
+            # SR3: no response came back at all — origin-reachability signal.
+            await self.metrics.record_unreachable()
         except Exception as e:
             # Catch any other unexpected errors during request execution
             logger.error(

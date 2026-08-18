@@ -181,6 +181,14 @@
         "unit": "rps",
         "source": { "kind": "prometheus", "metric": "traffic_rps" },
         "success_checkable": false
+      },
+      {
+        "key": "origin_reachable",
+        "label": "Origin reachable",
+        "type": "enum",
+        "options": ["online", "offline", "unknown"],
+        "source": { "kind": "report_json", "path": "origin_reachable" },
+        "success_checkable": true
       }
     ],
     "default_playbook": {
@@ -194,6 +202,11 @@
           "id": "traffic_flowed",
           "name": "Traffic reached the target",
           "check": { "source": "report", "field": "responses.total", "op": ">=", "value": 1 }
+        },
+        {
+          "id": "origin_reachable",
+          "name": "Legit traffic could reach the origin",
+          "check": { "source": "report", "field": "origin_reachable", "op": "==", "value": "online" }
         }
       ]
     }

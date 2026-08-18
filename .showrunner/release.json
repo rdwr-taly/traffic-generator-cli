@@ -1,8 +1,8 @@
 {
-  "image": "razor29/traffic-generator-cli:v2.2.0-sr3",
-  "version": "v2.2.0-sr3",
+  "image": "razor29/traffic-generator-cli:v2.3.0-sr3",
+  "version": "v2.3.0-sr3",
   "is_latest": false,
   "released_at": "2026-07-07T00:00:00Z",
   "commit": "",
-  "changelog": "SR3 pilot: /report/report.json"
+  "changelog": "SR3: origin_reachable measure"
 }

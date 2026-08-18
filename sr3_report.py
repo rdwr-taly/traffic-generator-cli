@@ -15,6 +15,14 @@ report frames outcomes around target health under load: how many responses came
 back, how many were errors (HTTP >= 400), and the resulting error ratio. The
 numbers come straight from the app's own ``Metrics`` object, which counts every
 HTTP response by status code in the request path — nothing is invented here.
+
+``measures.origin_reachable`` (``online``/``offline``/``unknown``) is a
+defensive health signal, not attack tooling: it tells ShowRunner whether this
+app's own legit traffic could actually reach its target origin, so a silent
+origin outage during a demo shows up instead of just looking like "zero
+traffic". It is derived from the same ``Metrics`` object's ``attempts``
+(every request attempted) and ``unreachable`` (attempts that got no response
+at all — connection error or timeout) counters.
 """
 
 from __future__ import annotations
@@ -35,12 +43,13 @@ def _coerce_snapshot(snapshot: Optional[dict]) -> dict[str, Any]:
     """Normalize a Metrics snapshot into by_code / total / errors.
 
     Accepts the dict returned by ``traffic_generator.Metrics.snapshot()``:
-    ``{"status_counts": {"200": n, ...}, "total": int, "errors": int}``.
+    ``{"status_counts": {"200": n, ...}, "total": int, "errors": int,
+    "attempts": int, "unreachable": int}``.
     Falls back to deriving totals from ``status_counts`` when the roll-ups are
     missing, and to an empty report when no snapshot is available.
     """
     if not snapshot:
-        return {"by_code": {}, "total": 0, "errors": 0}
+        return {"by_code": {}, "total": 0, "errors": 0, "attempts": 0, "unreachable": 0}
 
     by_code_raw = snapshot.get("status_counts") or {}
     by_code: dict[str, int] = {}
@@ -58,8 +67,16 @@ def _coerce_snapshot(snapshot: Optional[dict]) -> dict[str, Any]:
         errors = sum(
             v for code, v in by_code.items() if code.isdigit() and int(code) >= 400
         )
+    attempts = int(snapshot.get("attempts") or 0)
+    unreachable = int(snapshot.get("unreachable") or 0)
 
-    return {"by_code": by_code, "total": int(total), "errors": int(errors)}
+    return {
+        "by_code": by_code,
+        "total": int(total),
+        "errors": int(errors),
+        "attempts": attempts,
+        "unreachable": unreachable,
+    }
 
 
 def build_report(snapshot: Optional[dict]) -> dict[str, Any]:
@@ -68,7 +85,18 @@ def build_report(snapshot: Optional[dict]) -> dict[str, Any]:
     by_code = data["by_code"]
     total = data["total"]
     errors = data["errors"]
+    attempts = data["attempts"]
     error_ratio = round(errors / total, 4) if total else 0.0
+
+    if total > 0:
+        # At least one response came back from the origin.
+        origin_reachable = "online"
+    elif attempts > 0:
+        # Requests were attempted but NOTHING came back — origin unreachable.
+        origin_reachable = "offline"
+    else:
+        # No attempts were made at all (e.g. run hasn't started / no traffic yet).
+        origin_reachable = "unknown"
 
     if total:
         summary = (
@@ -107,6 +135,7 @@ def build_report(snapshot: Optional[dict]) -> dict[str, Any]:
             "responses.total": total,
             "responses.errors": errors,
             "responses.error_ratio": error_ratio,
+            "origin_reachable": origin_reachable,
         },
         "summary": summary,
     }
