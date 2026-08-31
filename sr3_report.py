@@ -35,12 +35,15 @@ def _coerce_snapshot(snapshot: Optional[dict]) -> dict[str, Any]:
     """Normalize a Metrics snapshot into by_code / total / errors.
 
     Accepts the dict returned by ``traffic_generator.Metrics.snapshot()``:
-    ``{"status_counts": {"200": n, ...}, "total": int, "errors": int}``.
+    ``{"status_counts": {"200": n, ...}, "total": int, "errors": int,
+    "attempts": int, "unreachable": int}``. ``attempts`` counts every request we
+    tried to send (a reached response OR an unreachable failure); ``unreachable``
+    counts the subset where nothing came back. Both feed ``origin_reachable``.
     Falls back to deriving totals from ``status_counts`` when the roll-ups are
     missing, and to an empty report when no snapshot is available.
     """
     if not snapshot:
-        return {"by_code": {}, "total": 0, "errors": 0}
+        return {"by_code": {}, "total": 0, "errors": 0, "attempts": 0, "unreachable": 0}
 
     by_code_raw = snapshot.get("status_counts") or {}
     by_code: dict[str, int] = {}
@@ -59,7 +62,16 @@ def _coerce_snapshot(snapshot: Optional[dict]) -> dict[str, Any]:
             v for code, v in by_code.items() if code.isdigit() and int(code) >= 400
         )
 
-    return {"by_code": by_code, "total": int(total), "errors": int(errors)}
+    attempts = int(snapshot.get("attempts") or 0)
+    unreachable = int(snapshot.get("unreachable") or 0)
+
+    return {
+        "by_code": by_code,
+        "total": int(total),
+        "errors": int(errors),
+        "attempts": attempts,
+        "unreachable": unreachable,
+    }
 
 
 def build_report(snapshot: Optional[dict]) -> dict[str, Any]:
@@ -68,7 +80,18 @@ def build_report(snapshot: Optional[dict]) -> dict[str, Any]:
     by_code = data["by_code"]
     total = data["total"]
     errors = data["errors"]
+    attempts = data["attempts"]
     error_ratio = round(errors / total, 4) if total else 0.0
+
+    # Could legit traffic reach the origin at all? "online" once any response
+    # came back; "offline" only when we tried and NOTHING did (target down /
+    # unreachable); "unknown" when the run was idle (no requests attempted).
+    if total > 0:
+        origin_reachable = "online"
+    elif attempts > 0:
+        origin_reachable = "offline"
+    else:
+        origin_reachable = "unknown"
 
     if total:
         summary = (
@@ -107,6 +130,7 @@ def build_report(snapshot: Optional[dict]) -> dict[str, Any]:
             "responses.total": total,
             "responses.errors": errors,
             "responses.error_ratio": error_ratio,
+            "origin_reachable": origin_reachable,
         },
         "summary": summary,
     }

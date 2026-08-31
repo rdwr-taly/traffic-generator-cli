@@ -175,6 +175,14 @@
         "success_checkable": true
       },
       {
+        "key": "origin_reachable",
+        "label": "Origin reachable",
+        "type": "enum",
+        "options": ["online", "offline", "unknown"],
+        "source": { "kind": "report_json", "path": "origin_reachable" },
+        "success_checkable": true
+      },
+      {
         "key": "rps",
         "label": "Requests/sec",
         "type": "number",
@@ -194,9 +202,40 @@
           "id": "traffic_flowed",
           "name": "Traffic reached the target",
           "check": { "source": "report", "field": "responses.total", "op": ">=", "value": 1 }
+        },
+        {
+          "id": "origin_reachable",
+          "name": "Legit traffic could reach the origin",
+          "check": { "source": "report", "field": "origin_reachable", "op": "==", "value": "online" }
         }
       ]
-    }
+    },
+    "alert_profiles": [
+      {
+        "id": "continuous",
+        "label": "Continuous demo",
+        "rules": [
+          {
+            "id": "legit_cannot_reach_origin",
+            "label": "Legit traffic cannot reach origin",
+            "kind": "alert_when",
+            "source": "report",
+            "field": "origin_reachable",
+            "op": "==",
+            "value": "offline",
+            "scope": { "kind": "demo" },
+            "quorum": { "op": ">=", "count_pct": 50 },
+            "severity": "critical",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "oneshot",
+        "label": "One-shot / PoC",
+        "rules": []
+      }
+    ]
   },
   "subCategory": "Load Generation",
   "taskLifecycle": "stateful",
